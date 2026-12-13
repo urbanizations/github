@@ -1,7 +1,11 @@
 -- ╔═════════════════════════════════════════════════════════════════╗
--- ║   VALENCIA // NOCTURNE HUD v2.4.7                               ║
+-- ║   VALENCIA // NOCTURNE HUD v2.5                                 ║
 -- ║   visuals tab · stretched res · morph · flats config · wallhop  ║
 -- ╚═════════════════════════════════════════════════════════════════╝
+if not game:IsLoaded() then
+    pcall(function() game.Loaded:Wait() end)
+end
+
 if _G.ValenciaLibLoaded then
     if _G.ValenciaNotify then _G.ValenciaNotify("VALENCIA", "Already active.", 2, true) end
     return
@@ -1061,7 +1065,7 @@ function ValenciaLib:CreateWindow()
     subTag.Size = UDim2.new(0, 120, 1, 0)
     subTag.Position = UDim2.new(0, 126, 0, 0)
     subTag.BackgroundTransparency = 1
-    subTag.Text = "/ NOCTURNE 2.4"
+    subTag.Text = "/ NOCTURNE 2.5"
     subTag.TextColor3 = P.inkMute
     subTag.Font = FONT_CODE
     subTag.TextSize = 9
@@ -1151,7 +1155,7 @@ function ValenciaLib:CreateWindow()
     statusLeft.Size = UDim2.new(1, -90, 1, 0)
     statusLeft.Position = UDim2.new(0, 14, 0, 0)
     statusLeft.BackgroundTransparency = 1
-    statusLeft.Text = "valencia // nocturnal"
+    statusLeft.Text = "valencia // nocturnal v2.5"
     statusLeft.TextColor3 = P.inkMute
     statusLeft.Font = FONT_CODE
     statusLeft.TextSize = 8
@@ -1949,7 +1953,7 @@ local function AttachDeterminedSoul(handle)
         gui.Name = "DeterminedSoulGui"
         gui.Adornee = anchor
         gui.Size = UDim2.new(1.34, 0, 1.06, 0)
-        gui.ExtentsOffset = Vector3.new(1.05, 0.22, 0)
+        gui.ExtentsOffset = Vector3.zero
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
         gui.MaxDistance = 120
@@ -1958,7 +1962,7 @@ local function AttachDeterminedSoul(handle)
         local box = Instance.new("Frame")
         box.Name = "BattleBox"
         box.AnchorPoint = Vector2.new(0.5, 0.5)
-        box.Position = UDim2.new(0.55, 0, 0.5, 0)
+        box.Position = UDim2.new(0.5, 0, 0.5, 0)
         box.Size = UDim2.new(0.94, 0, 0.94, 0)
         box.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
         box.BackgroundTransparency = 0
@@ -2008,8 +2012,16 @@ local function AttachDeterminedSoul(handle)
                 return
             end
 
-            local heightOffset = (handle.Size.Y * 0.5) + 0.95
-            anchor.Position = handle.Position + Vector3.new(0, heightOffset, 0)
+            local cam = Workspace.CurrentCamera
+            local rightVec = cam and Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z) or Vector3.new(1, 0, 0)
+            if rightVec.Magnitude > 0.001 then
+                rightVec = rightVec.Unit
+            else
+                rightVec = Vector3.new(1, 0, 0)
+            end
+
+            local heightOffset = (handle.Size.Y * 0.5) + 1.05
+            anchor.Position = handle.Position + Vector3.new(0, heightOffset, 0) + (rightVec * 0.85)
         end)
 
         local destroyConn
@@ -3083,6 +3095,6 @@ if State.MobileStreamProof then
     applyMobileStreamProof(true)
 else
     ValenciaLib:Notify("VALENCIA",
-        "Nocturne 2.4 ready · " ..
+        "Nocturne 2.5 ready · " ..
         (fflagLive and (fflagCount .. " fflags active.") or "FFlags exported."), 3.2)
 end
