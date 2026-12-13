@@ -1,3 +1,7 @@
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║   VALENCIA // NOCTURNE HUD v2.4.7                               ║
+-- ║   visuals tab · stretched res · morph · flats config · wallhop  ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 if _G.ValenciaLibLoaded then
     if _G.ValenciaNotify then _G.ValenciaNotify("VALENCIA", "Already active.", 2, true) end
     return
@@ -18,6 +22,9 @@ local Stats             = game:GetService("Stats")
 local LocalPlayer       = Players.LocalPlayer
 local firetouch         = firetouchinterest or (syn and syn.firetouchinterest) or (http and http.firetouchinterest)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║   FFLAGS                                                        ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local FPS_FFLAGS = {
     DFIntTaskSchedulerTargetFps                = "1000000",
     FFlagDisablePostFx                         = "true",
@@ -29,57 +36,39 @@ local FPS_FFLAGS = {
     DFIntCullFactorPixelThresholdShadowMapLow  = "30000",
     FFlagRemoveOldParticles                    = "true",
 }
-
 local function getFflagSetter()
     local setter
     pcall(function()
-        if type(setfflag) == "function" then
-            setter = setfflag
-        elseif getgenv and type(getgenv().setfflag) == "function" then
-            setter = getgenv().setfflag
-        elseif type(FFlagManager) == "table" and type(FFlagManager.Set) == "function" then
-            setter = FFlagManager.Set
-        end
+        if type(setfflag) == "function" then setter = setfflag
+        elseif getgenv and type(getgenv().setfflag) == "function" then setter = getgenv().setfflag
+        elseif type(FFlagManager) == "table" and FFlagManager.Set then setter = FFlagManager.Set end
     end)
     return setter
 end
-
 local function ApplyFFlags()
     local setter = getFflagSetter()
     local count = 0
-    if setter then
-        for f, v in pairs(FPS_FFLAGS) do
-            if pcall(setter, f, v) then
-                count = count + 1
-            end
-        end
-    end
+    if setter then for f, v in pairs(FPS_FFLAGS) do if pcall(setter, f, v) then count += 1 end end end
     pcall(function()
-        if type(writefile) == "function" then
+        if writefile then
             local parts = {}
-            for k, v in pairs(FPS_FFLAGS) do
-                table.insert(parts, string.format('    "%s": "%s"', k, v))
-            end
+            for k, v in pairs(FPS_FFLAGS) do table.insert(parts, string.format('    "%s": "%s"', k, v)) end
             writefile("FPS_FFlags.json", "{\n" .. table.concat(parts, ",\n") .. "\n}\n")
         end
     end)
     return count, (setter ~= nil)
 end
-
 local fflagCount, fflagLive = ApplyFFlags()
 
 local function getFpsCapFn()
     local fn
     pcall(function()
-        if type(setfpscap) == "function" then
-            fn = setfpscap
-        elseif getgenv and type(getgenv().setfpscap) == "function" then
-            fn = getgenv().setfpscap
+        if type(setfpscap) == "function" then fn = setfpscap
+        elseif getgenv and type(getgenv().setfpscap) == "function" then fn = getgenv().setfpscap
         end
     end)
     return fn
 end
-
 local function ApplyFpsCap(unlocked)
     local fn = getFpsCapFn()
     local capVal = unlocked and 0 or 60
@@ -95,21 +84,16 @@ local function ApplyFpsCap(unlocked)
 end
 
 local guiParent = CoreGui
-pcall(function()
-    if type(gethui) == "function" then
-        local h = gethui()
-        if h then guiParent = h end
-    elseif type(cloneref) == "function" then
-        local c = cloneref(CoreGui)
-        if c then guiParent = c end
-    end
+local ok = pcall(function()
+    if gethui then guiParent = gethui() elseif cloneref then guiParent = cloneref(CoreGui) end
 end)
-if not guiParent then
-    guiParent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
-end
+if not ok or not guiParent then pcall(function() guiParent = LocalPlayer:WaitForChild("PlayerGui", 5) end) end
 
 local ValenciaLib = {}
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                  NOCTURNE PALETTE & TOKENS                      ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local P = {
     void     = Color3.fromRGB(8, 8, 11),
     panel    = Color3.fromRGB(13, 13, 17),
@@ -165,12 +149,13 @@ local function tapAudio(pitch, vol)
         snd.Volume = vol or 0.06
         snd.Parent = SoundService
         snd:Play()
-        task.delay(0.8, function()
-            if snd and snd.Parent then snd:Destroy() end
-        end)
+        task.delay(0.8, function() snd:Destroy() end)
     end)
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                  FLOATING TOAST NOTIFICATIONS                   ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local notifGui = Instance.new("ScreenGui")
 notifGui.Name = "Valencia_Toast_" .. HttpService:GenerateGUID(false):sub(1, 8)
 notifGui.ResetOnSpawn = false
@@ -258,6 +243,9 @@ function ValenciaLib:Notify(title, message, duration, force)
 end
 _G.ValenciaNotify = function(t, m, d, f) ValenciaLib:Notify(t, m, d, f) end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                  MODULE CONTROLS (NOCTURNE)                     ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local PageClass = {}
 PageClass.__index = PageClass
 
@@ -356,7 +344,7 @@ function PageClass:AddButton(text, callback)
     local arrow = Instance.new("TextLabel")
     arrow.Size = UDim2.new(1, 0, 1, 0)
     arrow.BackgroundTransparency = 1
-    arrow.Text = ">"
+    arrow.Text = "↗"
     arrow.TextColor3 = P.inkDim
     arrow.Font = FONT_BOLD
     arrow.TextSize = 11
@@ -691,10 +679,10 @@ function PageClass:AddDropdown(text, options, default, callback)
     caret.Size = UDim2.new(0, 18, 0, 34)
     caret.Position = UDim2.new(1, -24, 0, 0)
     caret.BackgroundTransparency = 1
-    caret.Text = "v"
+    caret.Text = "▾"
     caret.TextColor3 = P.inkDim
     caret.Font = FONT_BOLD
-    caret.TextSize = 11
+    caret.TextSize = 12
     caret.ZIndex = 6
     caret.Parent = box
 
@@ -809,7 +797,7 @@ function PageClass:AddTelemetry()
     readout.Size = UDim2.new(1, -28, 0, 16)
     readout.Position = UDim2.new(0, 14, 0, 21)
     readout.BackgroundTransparency = 1
-    readout.Text = "60 FPS  |  0.0 MB"
+    readout.Text = "60 FPS  ·  0.0 MB"
     readout.TextColor3 = P.ink
     readout.Font = FONT_CODE
     readout.TextSize = 10
@@ -823,11 +811,14 @@ function PageClass:AddTelemetry()
             last = tick()
             local fps = math.floor(1 / math.max(1e-4, dt))
             local mem = math.floor(gcinfo()) / 1024
-            readout.Text = string.format("%d FPS  |  %.1f MB", fps, mem)
+            readout.Text = string.format("%d FPS  ·  %.1f MB", fps, mem)
         end
     end)
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                  NOCTURNE WINDOW SHELL                          ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local HudClass = {}
 HudClass.__index = HudClass
 
@@ -1211,7 +1202,7 @@ function ValenciaLib:CreateWindow()
     local function setVisible(vis)
         local nextOpen = not not vis
         guiIsOpen = nextOpen
-        animToken = animToken + 1
+        animToken += 1
         local tok = animToken
         syncDock(nextOpen)
 
@@ -1243,8 +1234,8 @@ function ValenciaLib:CreateWindow()
         end
     end
 
-    topAction("-", -60, function() setVisible(false) end)
-    topAction("x", -30, function() setVisible(false) end)
+    topAction("–", -60, function() setVisible(false) end)
+    topAction("×", -30, function() setVisible(false) end)
     dockToggle.Activated:Connect(function() setVisible(not guiIsOpen) end)
 
     dockToggle.MouseEnter:Connect(function()
@@ -1295,6 +1286,9 @@ function ValenciaLib:CreateWindow()
     }, HudClass)
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                        STATE                                    ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local State = {
     HitboxEnabled = false, HitboxMode = "Adaptive", HitboxSize = 1.8,
     TargetPart = "Arms Only", HitboxCollide = false,
@@ -1312,19 +1306,17 @@ local State = {
     DeterminedBombEnabled = false,
     MorphUsername = "",
 }
-
 local function SaveConfig()
     pcall(function()
-        if type(writefile) == "function" and type(makefolder) == "function" then
-            if type(isfolder) == "function" and not isfolder("Valencia") then makefolder("Valencia") end
+        if writefile and makefolder then
+            if isfolder and not isfolder("Valencia") then makefolder("Valencia") end
             writefile("Valencia/config.json", HttpService:JSONEncode(State))
         end
     end)
 end
-
 local function LoadConfig()
     pcall(function()
-        if type(readfile) == "function" and type(isfile) == "function" and isfile("Valencia/config.json") then
+        if readfile and isfile and isfile("Valencia/config.json") then
             local d = HttpService:JSONDecode(readfile("Valencia/config.json"))
             if type(d) == "table" then
                 for k, v in pairs(d) do
@@ -1342,6 +1334,9 @@ if tonumber(State.LegitSpeed) and tonumber(State.LegitSpeed) > 17.2 then
 end
 ApplyFpsCap(State.FpsUnlockerEnabled)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    R6 MORPH                                     ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local currentTargetUser = (State.MorphUsername ~= "" and State.MorphUsername) or nil
 local ui = {}
 
@@ -1489,12 +1484,26 @@ local function ResetMorph()
     end
     SaveConfig()
 
-    pcall(function()
-        LocalPlayer:LoadCharacter()
-    end)
+    local char = LocalPlayer.Character
+    if char then
+        local head = char:FindFirstChild("Head")
+        StripCharacterAppearance(char, head)
+        if LocalPlayer.UserId and LocalPlayer.UserId > 0 then
+            pcall(function()
+                local myModel = Players:GetCharacterAppearanceAsync(LocalPlayer.UserId)
+                if myModel then
+                    ApplyAppearanceModelR6(char, head, myModel)
+                    myModel:Destroy()
+                end
+            end)
+        end
+    end
     ValenciaLib:Notify("VALENCIA", "Morph reset.", 1.8)
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    STRETCHED RESOLUTION                         ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local env = (getgenv and getgenv()) or _G
 env.Resolution = env.Resolution or {}
 env.Resolution[".gg/scripters"] = tonumber(State.StretchedRes) or 0.83
@@ -1511,6 +1520,9 @@ if env.gg_scripters == nil then
     env.gg_scripters = "Aori0001"
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    BOMB / HITBOX (FFA)                          ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local function isBombName(name)
     local n = tostring(name or ""):lower()
     return n:find("bomb", 1, true) ~= nil or n:find("timebomb", 1, true) ~= nil
@@ -1728,6 +1740,9 @@ for _, plr in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerAdded:Connect(HookPlayerCharacterCollisions)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    ANGELIC HALO & DETERMINED SOUL               ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local activeHalos = {}
 local activeSouls = {}
 
@@ -2260,6 +2275,9 @@ if LocalPlayer then
     end)
 end
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    REACH / BOMB PASS                            ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local function GetTouchSource(myChar)
     if not myChar then return nil end
     for _, c in ipairs(myChar:GetChildren()) do
@@ -2343,6 +2361,9 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    WALLHOP + ADAPTIVE / RANDOM                  ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 env.Wallhop_Config = {
     wallCheckDistance = 2.2, requireVertical = true, sampleBand = 1.2, sampleCount = 11,
     seamTolerance = 0.6, directions = 8,
@@ -2391,15 +2412,15 @@ local function applySens(level, save)
 end
 local function SaveWallhop()
     pcall(function()
-        if type(writefile) == "function" and type(makefolder) == "function" then
-            if type(isfolder) == "function" and not isfolder("Valencia") then makefolder("Valencia") end
+        if writefile and makefolder then
+            if isfolder and not isfolder("Valencia") then makefolder("Valencia") end
             writefile("Valencia/wallhop.json", HttpService:JSONEncode(cfg))
         end
     end)
 end
 local function LoadWallhop()
     pcall(function()
-        if type(readfile) == "function" and type(isfile) == "function" and isfile("Valencia/wallhop.json") then
+        if readfile and isfile and isfile("Valencia/wallhop.json") then
             local d = HttpService:JSONDecode(readfile("Valencia/wallhop.json"))
             if type(d) == "table" then for k, v in pairs(d) do if cfg[k] ~= nil then cfg[k] = v end end end
         end
@@ -2482,7 +2503,7 @@ local function findSeam(floorPart)
             local y = fy - hb + step * (k - 1)
             local r = Workspace:Raycast(Vector3.new(origin.X, y, origin.Z), dir * cfg.wallCheckDistance, rayParams)
             if isWallHit(r, floorPart) then
-                hits = hits + 1
+                hits += 1
                 if math.abs(y - fy) <= step * 0.75 then feetHit = true end
                 if pp and r.Instance ~= pp then
                     if math.abs(((py + y) * 0.5) - fy) <= (cfg.seamTolerance + 0.3) then return dir, true end
@@ -2596,9 +2617,8 @@ end
 
 local function onChar(c)
     charRef = c
-    humRef = c:WaitForChild("Humanoid", 5)
-    hrpRef = c:WaitForChild("HumanoidRootPart", 5)
-    if not humRef or not hrpRef then return end
+    humRef = c:WaitForChild("Humanoid")
+    hrpRef = c:WaitForChild("HumanoidRootPart")
     rayParams.FilterDescendantsInstances = { c }
     lastJumpTime, airStart, flickPending, consecutiveHops = 0, 0, false, 0
     if State.FpsUnlockerEnabled then ApplyFpsCap(true) end
@@ -2677,7 +2697,7 @@ RunService.RenderStepped:Connect(function()
         return
     end
 
-    consecutiveHops = consecutiveHops + 1
+    consecutiveHops += 1
     snap(dir, spread, push, angleShift)
     humRef:ChangeState(Enum.HumanoidStateType.Jumping)
 
@@ -2694,6 +2714,9 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                    SPEED / ANTI-ICE / ANTI-FLING                ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local function ResetSpeed()
     if LocalPlayer.Character then
         local h = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -2761,6 +2784,9 @@ task.spawn(function()
 end)
 LocalPlayer.CharacterAdded:Connect(function() RestoreAll() ResetSpeed() ClearAllHalos() ClearAllSouls() end)
 
+-- ╔═════════════════════════════════════════════════════════════════╗
+-- ║                        BUILD NOCTURNE UI                        ║
+-- ╚═════════════════════════════════════════════════════════════════╝
 local Hud = ValenciaLib:CreateWindow()
 
 local function safeAdd(fn, ...)
@@ -3057,6 +3083,6 @@ if State.MobileStreamProof then
     applyMobileStreamProof(true)
 else
     ValenciaLib:Notify("VALENCIA",
-        "Nocturne 2.4 ready | " ..
+        "Nocturne 2.4 ready · " ..
         (fflagLive and (fflagCount .. " fflags active.") or "FFlags exported."), 3.2)
 end
