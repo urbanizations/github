@@ -1,6 +1,7 @@
 -- too lazy to obf so its open source
 -- made by ai
 -- pretty sure its only r6 idk
+-- never being fixed
 if _G.AxelliosR6GuiLoaded then
     if _G.AxelliosNotify then
         _G.AxelliosNotify("Axellios UI", "GUI is already active.", 2)
