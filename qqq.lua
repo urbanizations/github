@@ -1952,7 +1952,7 @@ local function AttachDeterminedSoul(handle)
         local gui = Instance.new("BillboardGui")
         gui.Name = "DeterminedSoulGui"
         gui.Adornee = anchor
-        gui.Size = UDim2.new(1.34, 0, 1.06, 0)
+        gui.Size = UDim2.new(1.22, 0, 1.22, 0)
         gui.ExtentsOffset = Vector3.zero
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
@@ -1963,7 +1963,7 @@ local function AttachDeterminedSoul(handle)
         box.Name = "BattleBox"
         box.AnchorPoint = Vector2.new(0.5, 0.5)
         box.Position = UDim2.new(0.5, 0, 0.5, 0)
-        box.Size = UDim2.new(0.94, 0, 0.94, 0)
+        box.Size = UDim2.new(0.92, 0, 0.92, 0)
         box.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
         box.BackgroundTransparency = 0
         box.BorderSizePixel = 0
@@ -2020,8 +2020,8 @@ local function AttachDeterminedSoul(handle)
                 rightVec = Vector3.new(1, 0, 0)
             end
 
-            local heightOffset = (handle.Size.Y * 0.5) + 1.05
-            anchor.Position = handle.Position + Vector3.new(0, heightOffset, 0) + (rightVec * 0.85)
+            local heightOffset = (handle.Size.Y * 0.5) + 0.72
+            anchor.Position = handle.Position + Vector3.new(0, heightOffset, 0) + (rightVec * 0.25)
         end)
 
         local destroyConn
