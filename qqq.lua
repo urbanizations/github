@@ -951,7 +951,6 @@ function ValenciaLib:CreateWindow()
     dockDot.BackgroundColor3 = P.crimson
     dockDot.BorderSizePixel = 0
     dockDot.ZIndex = 21
-    dockToggle.Parent = screen
     dockDot.Parent = dockToggle
     corner(dockDot, 3)
 
@@ -968,10 +967,10 @@ function ValenciaLib:CreateWindow()
     dockWatermark.Parent = dockToggle
 
     local mobileRecoverDot = Instance.new("TextButton")
-    mobileRecoverDot.Size = UDim2.new(0, 4, 0, 4)
-    mobileRecoverDot.Position = UDim2.new(1, -14, 0, 44)
-    mobileRecoverDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    mobileRecoverDot.BackgroundTransparency = 0.86
+    mobileRecoverDot.Size = UDim2.new(0, 7, 0, 7)
+    mobileRecoverDot.Position = UDim2.new(1, -18, 0, 56)
+    mobileRecoverDot.BackgroundColor3 = P.ice
+    mobileRecoverDot.BackgroundTransparency = 0.4
     mobileRecoverDot.BorderSizePixel = 0
     mobileRecoverDot.Text = ""
     mobileRecoverDot.AutoButtonColor = false
@@ -979,7 +978,7 @@ function ValenciaLib:CreateWindow()
     mobileRecoverDot.Visible = false
     mobileRecoverDot.ZIndex = 999
     mobileRecoverDot.Parent = recoverScreen
-    corner(mobileRecoverDot, 2)
+    corner(mobileRecoverDot, 4)
 
     local root = Instance.new("Frame")
     root.Size = UDim2.new(0, W, 0, H)
@@ -1574,55 +1573,6 @@ local function PredictPosition(part, lt)
     return part.Position + (v * lt)
 end
 local OriginalData = {}
-local VisualClones = {}
-
-local function RemoveVisualClone(part)
-    local entry = VisualClones[part]
-    if entry then
-        if entry.weld then pcall(function() entry.weld:Destroy() end) end
-        if entry.clone then pcall(function() entry.clone:Destroy() end) end
-        VisualClones[part] = nil
-    end
-end
-
-local function EnsureVisualClone(part, orig)
-    local existing = VisualClones[part]
-    if existing and existing.clone and existing.clone.Parent then
-        existing.clone.Size = orig.Size
-        existing.clone.Transparency = orig.Transparency
-        return
-    end
-    RemoveVisualClone(part)
-
-    local clone = Instance.new("Part")
-    clone.Name = "ValenciaVisual_" .. part.Name
-    clone.Size = orig.Size
-    clone.Color = part.Color
-    clone.Material = part.Material
-    clone.Transparency = orig.Transparency
-    clone.CanCollide = false
-    clone.CanTouch = false
-    clone.CanQuery = false
-    clone.Massless = true
-    clone.CastShadow = part.CastShadow
-    clone.CFrame = part.CFrame
-
-    for _, child in ipairs(part:GetChildren()) do
-        if child:IsA("SpecialMesh") or child:IsA("Decal") or child:IsA("Texture") then
-            pcall(function() child:Clone().Parent = clone end)
-        end
-    end
-
-    clone.Parent = part.Parent
-
-    local weld = Instance.new("WeldConstraint")
-    weld.Part0 = clone
-    weld.Part1 = part
-    weld.Parent = clone
-
-    VisualClones[part] = { clone = clone, weld = weld }
-end
-
 local function isTargetPart(part)
     if not part:IsA("BasePart") then return false end
     local n, m = part.Name, State.TargetPart
@@ -1641,7 +1591,6 @@ local function isTargetPart(part)
     end
 end
 local function RestorePart(part)
-    RemoveVisualClone(part)
     local d = OriginalData[part]
     if d and part and part.Parent then
         part.Size = d.Size; part.Transparency = d.Transparency; part.CanTouch = d.CanTouch
@@ -1652,16 +1601,14 @@ end
 local function RestoreChar(char)
     if not char then return end
     for _, part in ipairs(char:GetChildren()) do
-        if part:IsA("BasePart") and (OriginalData[part] or VisualClones[part]) then
+        if part:IsA("BasePart") and OriginalData[part] then
             RestorePart(part)
         end
     end
 end
 local function RestoreAll()
     for p in pairs(OriginalData) do RestorePart(p) end
-    for p in pairs(VisualClones) do RemoveVisualClone(p) end
     OriginalData = {}
-    VisualClones = {}
 end
 local function GetAdaptiveMult(char)
     local ceilVal = math.max(1, tonumber(State.HitboxSize) or 1)
@@ -1727,25 +1674,19 @@ local function ProcessCharacter(char)
                     end
                 end
                 if (part.Size - t).Magnitude > 0.01 then part.Size = t end
-                if State.StreamerMode then
-                    if math.abs(part.Transparency - 1) > 0.01 then part.Transparency = 1 end
-                    EnsureVisualClone(part, OriginalData[part])
-                else
-                    RemoveVisualClone(part)
-                    local tr = OriginalData[part].Transparency
-                    if State.ForceInvisible or State.MobileStreamProof then
-                        tr = 1
-                    elseif State.HitboxTransparency > 0 then
-                        tr = State.HitboxTransparency
-                    end
-                    if math.abs(part.Transparency - tr) > 0.01 then part.Transparency = tr end
+                local tr = OriginalData[part].Transparency
+                if State.ForceInvisible or State.StreamerMode or State.MobileStreamProof then
+                    tr = 1
+                elseif State.HitboxTransparency > 0 then
+                    tr = State.HitboxTransparency
                 end
+                if math.abs(part.Transparency - tr) > 0.01 then part.Transparency = tr end
                 if part.CanTouch ~= true then part.CanTouch = true end
                 local wantCollide = (not isAdaptive) and (State.HitboxCollide == true) or false
                 if part.CanCollide ~= wantCollide then part.CanCollide = wantCollide end
                 if part.Massless ~= true then part.Massless = true end
             else
-                if OriginalData[part] or VisualClones[part] then RestorePart(part) end
+                if OriginalData[part] then RestorePart(part) end
                 if isAdaptive and isTargetPart(part) and part.CanCollide then
                     part.CanCollide = false
                 end
