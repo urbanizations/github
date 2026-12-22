@@ -1,5 +1,5 @@
 -- ╔═════════════════════════════════════════════════════════════════╗
--- ║   VALENCIA // NOCTURNE HUD v2.5                                 ║
+-- ║   VALENCIA // NOCTURNE HUD v2.6                                 ║
 -- ║   visuals tab · stretched res · morph · flats config · wallhop  ║
 -- ╚═════════════════════════════════════════════════════════════════╝
 if not game:IsLoaded() then
@@ -1065,7 +1065,7 @@ function ValenciaLib:CreateWindow()
     subTag.Size = UDim2.new(0, 120, 1, 0)
     subTag.Position = UDim2.new(0, 126, 0, 0)
     subTag.BackgroundTransparency = 1
-    subTag.Text = "/ NOCTURNE 2.5"
+    subTag.Text = "/ NOCTURNE 2.6"
     subTag.TextColor3 = P.inkMute
     subTag.Font = FONT_CODE
     subTag.TextSize = 9
@@ -1155,7 +1155,7 @@ function ValenciaLib:CreateWindow()
     statusLeft.Size = UDim2.new(1, -90, 1, 0)
     statusLeft.Position = UDim2.new(0, 14, 0, 0)
     statusLeft.BackgroundTransparency = 1
-    statusLeft.Text = "valencia // nocturnal v2.5"
+    statusLeft.Text = "valencia // nocturnal v2.6"
     statusLeft.TextColor3 = P.inkMute
     statusLeft.Font = FONT_CODE
     statusLeft.TextSize = 8
@@ -1307,6 +1307,7 @@ local State = {
     StretchedResEnabled = true,
     StretchedRes = 0.83,
     BombHaloEnabled = false,
+    DemonflameBombEnabled = false,
     DeterminedBombEnabled = false,
     MorphUsername = "",
 }
@@ -1525,7 +1526,7 @@ if env.gg_scripters == nil then
 end
 
 -- ╔═════════════════════════════════════════════════════════════════╗
--- ║                    BOMB / HITBOX (FFA)                          ║
+-- ║                    BOMB / HITBOX (FFA + BOTS)                   ║
 -- ╚═════════════════════════════════════════════════════════════════╝
 local function isBombName(name)
     local n = tostring(name or ""):lower()
@@ -1610,6 +1611,36 @@ local function RestoreAll()
     for p in pairs(OriginalData) do RestorePart(p) end
     OriginalData = {}
 end
+
+-- ── bot (NPC) discovery ──
+local botCache = {}
+
+local function IsBotModel(m)
+    if not m or not m:IsA("Model") then return false end
+    if m == LocalPlayer.Character then return false end
+    if Players:GetPlayerFromCharacter(m) then return false end
+    local n = m.Name:lower()
+    if not (n:find("bot", 1, true) or n:find("dummy", 1, true) or n:find("npc", 1, true)) then return false end
+    return m:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function ScanBots()
+    local list = {}
+    for _, m in ipairs(Workspace:GetDescendants()) do
+        if IsBotModel(m) then
+            list[#list + 1] = m
+        end
+    end
+    botCache = list
+end
+ScanBots()
+task.spawn(function()
+    while true do
+        task.wait(1.5)
+        ScanBots()
+    end
+end)
+
 local function GetAdaptiveMult(char)
     local ceilVal = math.max(1, tonumber(State.HitboxSize) or 1)
     if ceilVal <= 1 then return 1 end
@@ -1694,6 +1725,14 @@ local function ProcessCharacter(char)
         end
     end
 end
+local function EnforceBotsNonCollide()
+    if State.HitboxMode ~= "Adaptive" then return end
+    for _, m in ipairs(botCache) do
+        if m and m.Parent then
+            EnforceNonCollideOnCharacter(m)
+        end
+    end
+end
 local function RefreshAll()
     if State.HitboxMode == "Adaptive" then
         State.HitboxCollide = false
@@ -1706,12 +1745,18 @@ local function RefreshAll()
                     EnforceNonCollideOnCharacter(p.Character)
                 end
             end
+            EnforceBotsNonCollide()
         end
         return
     end
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
             ProcessCharacter(p.Character)
+        end
+    end
+    for _, m in ipairs(botCache) do
+        if m and m.Parent then
+            ProcessCharacter(m)
         end
     end
 end
@@ -1723,6 +1768,7 @@ RunService.Stepped:Connect(function()
                 EnforceNonCollideOnCharacter(p.Character)
             end
         end
+        EnforceBotsNonCollide()
     end
 end)
 
@@ -1744,11 +1790,37 @@ for _, plr in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerAdded:Connect(HookPlayerCharacterCollisions)
 
+Workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Model") then
+        task.defer(function()
+            if IsBotModel(d) then
+                ScanBots()
+                if State.HitboxEnabled then
+                    ProcessCharacter(d)
+                end
+            end
+        end)
+    end
+end)
+Workspace.DescendantRemoving:Connect(function(d)
+    if d:IsA("Model") and IsBotModel(d) then
+        task.defer(ScanBots)
+    end
+end)
+
 -- ╔═════════════════════════════════════════════════════════════════╗
--- ║                    ANGELIC HALO & DETERMINED SOUL               ║
+-- ║        ANGELIC HALO · DEMONFLAME · DETERMINED SOUL              ║
 -- ╚═════════════════════════════════════════════════════════════════╝
-local activeHalos = {}
-local activeSouls = {}
+local activeHalos  = {}
+local activeSouls  = {}
+local activeFlames = {}
+
+local HALO_GOLD   = Color3.fromRGB(255, 249, 205)
+local DEMON_GREEN = Color3.fromRGB(128, 255, 96)
+
+local function AnyBombVisual()
+    return State.BombHaloEnabled or State.DemonflameBombEnabled or State.DeterminedBombEnabled
+end
 
 local function IsOwnedByOtherPlayer(inst)
     if not inst then return false end
@@ -1831,6 +1903,14 @@ local function IsFireEffect(inst)
     return false
 end
 
+local function KillFire(d)
+    if not d then return end
+    pcall(function()
+        if d:IsA("Fire") then d.Enabled = false end
+        d:Destroy()
+    end)
+end
+
 local function StripBombFire(handle)
     if not handle or not IsLocalPlayerTool(handle) then return end
     local root = handle:FindFirstAncestorOfClass("Tool") or handle:FindFirstAncestorOfClass("Model") or handle
@@ -1840,12 +1920,62 @@ local function StripBombFire(handle)
 
     for _, d in ipairs(root:GetDescendants()) do
         if IsFireEffect(d) then
-            pcall(function()
-                if d:IsA("Fire") then
-                    d.Enabled = false
-                end
-                d:Destroy()
-            end)
+            KillFire(d)
+        end
+    end
+end
+
+local function WatchBombFire(handle)
+    local root = handle:FindFirstAncestorOfClass("Tool") or handle:FindFirstAncestorOfClass("Model")
+    if not root or root == LocalPlayer.Character then return nil end
+    return root.DescendantAdded:Connect(function(d)
+        if AnyBombVisual() and IsFireEffect(d) then
+            KillFire(d)
+        end
+    end)
+end
+
+-- soft neon shell aura (glow, no light)
+local function BuildGlowAura(folder, color)
+    local shells = {}
+    local specs = {
+        { Name = "GlowInner", Mult = 1.22, Trans = 0.86 },
+        { Name = "GlowOuter", Mult = 1.50, Trans = 0.93 },
+    }
+    for _, s in ipairs(specs) do
+        local p = Instance.new("Part")
+        p.Name = s.Name
+        p.Size = Vector3.new(1, 1, 1)
+        p.Color = color
+        p.Material = Enum.Material.Neon
+        p.Transparency = 1
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanTouch = false
+        p.CanQuery = false
+        p.CastShadow = false
+        p.Parent = folder
+        local m = Instance.new("SpecialMesh")
+        m.MeshType = Enum.MeshType.Sphere
+        m.Parent = p
+        table.insert(shells, { Part = p, Mult = s.Mult, Trans = s.Trans })
+    end
+    return shells
+end
+
+local function UpdateGlowAura(shells, handle)
+    for _, s in ipairs(shells) do
+        if s.Part.Parent then
+            s.Part.CFrame = handle.CFrame
+            s.Part.Size = handle.Size * s.Mult
+        end
+    end
+end
+
+local function ParkGlowAura(shells)
+    for _, s in ipairs(shells) do
+        if s.Part.Parent then
+            s.Part.CFrame = CFrame.new(0, -5000, 0)
         end
     end
 end
@@ -1987,18 +2117,7 @@ local function AttachDeterminedSoul(handle)
             ancConn = nil,
         }
 
-        local fireWatchConn
-        local toolRoot = handle:FindFirstAncestorOfClass("Tool") or handle:FindFirstAncestorOfClass("Model")
-        if toolRoot and toolRoot ~= LocalPlayer.Character then
-            fireWatchConn = toolRoot.DescendantAdded:Connect(function(d)
-                if State.DeterminedBombEnabled and IsFireEffect(d) then
-                    pcall(function()
-                        if d:IsA("Fire") then d.Enabled = false end
-                        d:Destroy()
-                    end)
-                end
-            end)
-        end
+        local fireWatchConn = WatchBombFire(handle)
 
         local renderConn
         renderConn = RunService.Heartbeat:Connect(function()
@@ -2076,11 +2195,13 @@ local function AttachDeterminedSoul(handle)
     end)
 end
 
+-- ── ANGELIC HALO (neon ring + golden aura, no light) ──
 local function ClearHaloForHandle(handle)
     local entry = activeHalos[handle]
     if entry then
         activeHalos[handle] = nil
         if entry.renderConn then pcall(function() entry.renderConn:Disconnect() end) end
+        if entry.fireConn then pcall(function() entry.fireConn:Disconnect() end) end
         if entry.ancConn then pcall(function() entry.ancConn:Disconnect() end) end
         if entry.folder then pcall(function() entry.folder:Destroy() end) end
     end
@@ -2099,14 +2220,18 @@ local function AttachAngelicHalo(handle)
     if not IsStrictlyLocalBombPart(handle) then return end
     if not handle:IsDescendantOf(game) then return end
 
+    StripBombFire(handle)
+
     pcall(function()
         local haloFolder = Instance.new("Folder")
         haloFolder.Name = "AngelicHaloAssembly"
 
+        local glow = BuildGlowAura(haloFolder, HALO_GOLD)
+
         local halo = Instance.new("Part")
         halo.Name = "AngelicHalo"
         halo.Size = Vector3.new(1.56, 0.095, 1.56)
-        halo.Color = Color3.fromRGB(255, 240, 140)
+        halo.Color = HALO_GOLD
         halo.Material = Enum.Material.Neon
         halo.Transparency = 1
         halo.Anchored = true
@@ -2128,7 +2253,9 @@ local function AttachAngelicHalo(handle)
         activeHalos[handle] = {
             folder = haloFolder,
             halo = halo,
+            glow = glow,
             renderConn = nil,
+            fireConn = nil,
             ancConn = nil,
         }
 
@@ -2145,11 +2272,13 @@ local function AttachAngelicHalo(handle)
 
             if not handle:IsDescendantOf(Workspace) then
                 halo.CFrame = CFrame.new(0, -5000, 0)
+                ParkGlowAura(glow)
                 return
             end
 
             local heightOffset = (handle.Size.Y * 0.5) + 0.95
             halo.CFrame = CFrame.new(handle.Position + Vector3.new(0, heightOffset, 0)) * CFrame.Angles(math.rad(90), 0, 0)
+            UpdateGlowAura(glow, handle)
         end)
 
         destroyConn = handle.AncestryChanged:Connect(function(_, parent)
@@ -2160,12 +2289,14 @@ local function AttachAngelicHalo(handle)
 
         if activeHalos[handle] then
             activeHalos[handle].renderConn = renderConn
+            activeHalos[handle].fireConn = WatchBombFire(handle)
             activeHalos[handle].ancConn = destroyConn
         end
 
         task.spawn(function()
             local fadeInStart = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
             local fadeInfo    = TweenInfo.new(1.0, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            local glowIn      = TweenInfo.new(0.75, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
             local function SafeTween(inst, info, props)
                 if inst and inst.Parent and inst:IsDescendantOf(game) then
@@ -2176,15 +2307,24 @@ local function AttachAngelicHalo(handle)
             end
 
             SafeTween(halo, fadeInStart, { Transparency = 0 })
+            for _, s in ipairs(glow) do
+                SafeTween(s.Part, glowIn, { Transparency = s.Trans })
+            end
             task.wait(0.7)
 
             while State.BombHaloEnabled and activeHalos[handle] and handle.Parent and handle:IsDescendantOf(game) and haloFolder.Parent and IsStrictlyLocalBombPart(handle) do
-                SafeTween(halo, fadeInfo, { Transparency = 1 })
+                SafeTween(halo, fadeInfo, { Transparency = 0.85 })
+                for _, s in ipairs(glow) do
+                    SafeTween(s.Part, fadeInfo, { Transparency = math.min(0.99, s.Trans + 0.06) })
+                end
                 task.wait(1.1)
 
                 if not (State.BombHaloEnabled and activeHalos[handle] and handle.Parent and handle:IsDescendantOf(game) and haloFolder.Parent and IsStrictlyLocalBombPart(handle)) then break end
 
                 SafeTween(halo, fadeInfo, { Transparency = 0 })
+                for _, s in ipairs(glow) do
+                    SafeTween(s.Part, fadeInfo, { Transparency = s.Trans })
+                end
                 task.wait(1.1)
             end
 
@@ -2193,19 +2333,329 @@ local function AttachAngelicHalo(handle)
     end)
 end
 
+-- ── DEMONFLAME BOMB (flat disc + sigil + stem) ──
+local function ClearFlameForHandle(handle)
+    local entry = activeFlames[handle]
+    if entry then
+        activeFlames[handle] = nil
+        if entry.renderConn then pcall(function() entry.renderConn:Disconnect() end) end
+        if entry.fireConn then pcall(function() entry.fireConn:Disconnect() end) end
+        if entry.ancConn then pcall(function() entry.ancConn:Disconnect() end) end
+        if entry.folder then pcall(function() entry.folder:Destroy() end) end
+    end
+end
+
+local function ClearAllFlames()
+    for handle in pairs(activeFlames) do
+        ClearFlameForHandle(handle)
+    end
+end
+
+local function MakeFlameEmitter(parent, name, texture, rate, sizeA, sizeB, lifeA, lifeB, speedA, speedB, spread, accel, drag, colors)
+    local e = Instance.new("ParticleEmitter")
+    e.Name = name
+    e.Texture = texture
+    e.Rate = rate
+    e.Lifetime = NumberRange.new(lifeA, lifeB)
+    e.Speed = NumberRange.new(speedA, speedB)
+    e.SpreadAngle = Vector2.new(spread, spread)
+    e.Acceleration = accel
+    e.Drag = drag
+    e.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, sizeA),
+        NumberSequenceKeypoint.new(0.6, sizeA * 0.6),
+        NumberSequenceKeypoint.new(1, sizeB),
+    })
+    e.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.1),
+        NumberSequenceKeypoint.new(0.65, 0.55),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    e.Color = colors
+    e.LightEmission = 1
+    e.LightInfluence = 0
+    e.Rotation = NumberRange.new(0, 360)
+    e.RotSpeed = NumberRange.new(-70, 70)
+    e.ZOffset = 2
+    e.Parent = parent
+    return e
+end
+
+local function AttachDemonflame(handle)
+    if not State.DemonflameBombEnabled then return end
+    if not handle or not handle:IsA("BasePart") then return end
+    if activeFlames[handle] or handle:FindFirstChild("DemonflameAssembly") then return end
+    if not IsStrictlyLocalBombPart(handle) then return end
+    if not handle:IsDescendantOf(game) then return end
+
+    StripBombFire(handle)
+
+    pcall(function()
+        local folder = Instance.new("Folder")
+        folder.Name = "DemonflameAssembly"
+
+        local anchor = Instance.new("Part")
+        anchor.Name = "DemonflameAnchor"
+        anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+        anchor.Transparency = 1
+        anchor.Anchored = true
+        anchor.CanCollide = false
+        anchor.CanTouch = false
+        anchor.CanQuery = false
+        anchor.CastShadow = false
+        anchor.Parent = folder
+
+        local glow = BuildGlowAura(folder, Color3.fromRGB(170, 255, 110))
+
+        local auraExtra = Instance.new("Part")
+        auraExtra.Name = "GlowHaze"
+        auraExtra.Size = Vector3.new(1, 1, 1)
+        auraExtra.Color = Color3.fromRGB(232, 255, 165)
+        auraExtra.Material = Enum.Material.Neon
+        auraExtra.Transparency = 1
+        auraExtra.Anchored = true
+        auraExtra.CanCollide = false
+        auraExtra.CanTouch = false
+        auraExtra.CanQuery = false
+        auraExtra.CastShadow = false
+        auraExtra.Parent = folder
+        local hazeMesh = Instance.new("SpecialMesh")
+        hazeMesh.MeshType = Enum.MeshType.Sphere
+        hazeMesh.Parent = auraExtra
+        table.insert(glow, { Part = auraExtra, Mult = 1.82, Trans = 0.95 })
+
+        -- wide flat green disc (cylinder laid on its side, never rotates)
+        local disc = Instance.new("Part")
+        disc.Name = "DemonflameDisc"
+        disc.Shape = Enum.PartType.Cylinder
+        disc.Size = Vector3.new(0.09, 2.62, 2.62)
+        disc.Color = DEMON_GREEN
+        disc.Material = Enum.Material.Neon
+        disc.Transparency = 1
+        disc.Anchored = true
+        disc.CanCollide = false
+        disc.CanTouch = false
+        disc.CanQuery = false
+        disc.CastShadow = false
+        disc.Parent = folder
+
+        -- pale highlight band across the disc face
+        local stripe = Instance.new("Part")
+        stripe.Name = "DemonflameBand"
+        stripe.Shape = Enum.PartType.Cylinder
+        stripe.Size = Vector3.new(0.02, 1.95, 1.95)
+        stripe.Color = Color3.fromRGB(205, 255, 150)
+        stripe.Material = Enum.Material.Neon
+        stripe.Transparency = 1
+        stripe.Anchored = true
+        stripe.CanCollide = false
+        stripe.CanTouch = false
+        stripe.CanQuery = false
+        stripe.CastShadow = false
+        stripe.Parent = folder
+
+        -- thin yellow pentagram sigil flat on the disc
+        local SYM_R = 0.9
+        local symPoints = {}
+        for k = 0, 4 do
+            local a = math.rad(-90 + (k * 72))
+            symPoints[k + 1] = Vector2.new(math.cos(a), math.sin(a)) * SYM_R
+        end
+        local symOrder = { {1, 3}, {3, 5}, {5, 2}, {2, 4}, {4, 1} }
+        local symbol = {}
+        for i = 1, #symOrder do
+            local p = Instance.new("Part")
+            p.Name = "DemonflameSigil" .. i
+            p.Size = Vector3.new(0.028, 0.01, 0.1)
+            p.Color = Color3.fromRGB(255, 232, 120)
+            p.Material = Enum.Material.Neon
+            p.Transparency = 1
+            p.Anchored = true
+            p.CanCollide = false
+            p.CanTouch = false
+            p.CanQuery = false
+            p.CastShadow = false
+            p.Parent = folder
+            table.insert(symbol, p)
+        end
+
+        -- thin pale line from bomb up to the disc
+        local stemBottom = Instance.new("Attachment")
+        stemBottom.Name = "DemonflameStemBase"
+        stemBottom.Parent = anchor
+
+        local stemTop = Instance.new("Attachment")
+        stemTop.Name = "DemonflameStemTip"
+        stemTop.Parent = disc
+
+        local beam = Instance.new("Beam")
+        beam.Name = "DemonflameStem"
+        beam.Attachment0 = stemBottom
+        beam.Attachment1 = stemTop
+        beam.Color = ColorSequence.new(Color3.fromRGB(238, 242, 235))
+        beam.Transparency = NumberSequence.new(0.38)
+        beam.Width0 = 0.03
+        beam.Width1 = 0.03
+        beam.Segments = 1
+        beam.FaceCamera = true
+        beam.LightEmission = 1
+        beam.LightInfluence = 0
+        beam.Parent = anchor
+
+        local bodyAttach = Instance.new("Attachment")
+        bodyAttach.Name = "FlameBody"
+        bodyAttach.Position = Vector3.new(0, handle.Size.Y * 0.28, 0)
+        bodyAttach.Parent = anchor
+
+        local bodyColors = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(225, 255, 150)),
+            ColorSequenceKeypoint.new(0.45, Color3.fromRGB(96, 240, 76)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 96, 34)),
+        })
+        MakeFlameEmitter(bodyAttach, "DemonflameBody", "rbxassetid://243098098",
+            42, 0.85, 0.08, 0.45, 0.85, 2.2, 4.4, 24, Vector3.new(0, 6.5, 0), 3, bodyColors)
+
+        local sparkAttach = Instance.new("Attachment")
+        sparkAttach.Name = "FlameSparks"
+        sparkAttach.Position = Vector3.new(0, handle.Size.Y * 0.1, 0)
+        sparkAttach.Parent = anchor
+
+        local sparkColors = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(240, 255, 180)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 210, 60)),
+        })
+        MakeFlameEmitter(sparkAttach, "DemonflameSparks", "rbxassetid://243098098",
+            22, 0.26, 0.02, 0.85, 1.5, 3.5, 7, 48, Vector3.new(0, 9, 0), 0.6, sparkColors)
+
+        folder.Parent = Workspace
+
+        local renderConn
+        local destroyConn
+        activeFlames[handle] = {
+            folder = folder,
+            glow = glow,
+            ring = disc,
+            renderConn = nil,
+            fireConn = nil,
+            ancConn = nil,
+        }
+
+        renderConn = RunService.Heartbeat:Connect(function()
+            if not State.DemonflameBombEnabled or not handle or not handle.Parent or not folder.Parent or not handle:IsDescendantOf(game) then
+                ClearFlameForHandle(handle)
+                return
+            end
+
+            if not IsStrictlyLocalBombPart(handle) then
+                ClearFlameForHandle(handle)
+                return
+            end
+
+            if not handle:IsDescendantOf(Workspace) then
+                disc.CFrame = CFrame.new(0, -5000, 0)
+                stripe.CFrame = CFrame.new(0, -5000, 0)
+                anchor.CFrame = CFrame.new(0, -5000, 0)
+                for _, p in ipairs(symbol) do p.CFrame = CFrame.new(0, -5000, 0) end
+                ParkGlowAura(glow)
+                return
+            end
+
+            local center = handle.Position + Vector3.new(0, (handle.Size.Y * 0.5) + 0.62, 0)
+            local flat = CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90))
+
+            disc.CFrame = flat
+            stripe.CFrame = CFrame.new(center + Vector3.new(0, 0.062, 0)) * CFrame.Angles(0, 0, math.rad(90))
+
+            for i, pair in ipairs(symOrder) do
+                local a, b = symPoints[pair[1]], symPoints[pair[2]]
+                local dir = Vector3.new(b.X - a.X, 0, b.Y - a.Y)
+                local len = math.max(0.01, dir.Magnitude)
+                local mid = center + Vector3.new((a.X + b.X) * 0.5, 0.055, (a.Y + b.Y) * 0.5)
+                local part = symbol[i]
+                part.Size = Vector3.new(0.028, 0.01, len)
+                part.CFrame = CFrame.lookAt(mid, mid + dir.Unit)
+            end
+
+            anchor.CFrame = handle.CFrame
+            stemBottom.Position = Vector3.new(0, handle.Size.Y * 0.5, 0)
+            UpdateGlowAura(glow, handle)
+        end)
+
+        destroyConn = handle.AncestryChanged:Connect(function(_, parent)
+            if not parent or not handle:IsDescendantOf(game) or not IsStrictlyLocalBombPart(handle) then
+                ClearFlameForHandle(handle)
+            end
+        end)
+
+        if activeFlames[handle] then
+            activeFlames[handle].renderConn = renderConn
+            activeFlames[handle].fireConn = WatchBombFire(handle)
+            activeFlames[handle].ancConn = destroyConn
+        end
+
+        task.spawn(function()
+            local fadeInStart = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+            local fadeInfo    = TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+            local function SafeTween(inst, info, props)
+                if inst and inst.Parent and inst:IsDescendantOf(game) then
+                    local okTw, tw = pcall(function() return TweenService:Create(inst, info, props) end)
+                    if okTw and tw then tw:Play() return tw end
+                end
+                return nil
+            end
+
+            SafeTween(disc, fadeInStart, { Transparency = 0 })
+            SafeTween(stripe, fadeInStart, { Transparency = 0.2 })
+            for _, p in ipairs(symbol) do
+                SafeTween(p, fadeInStart, { Transparency = 0.05 })
+            end
+            for _, s in ipairs(glow) do
+                SafeTween(s.Part, fadeInStart, { Transparency = s.Trans })
+            end
+            task.wait(0.6)
+
+            while State.DemonflameBombEnabled and activeFlames[handle] and handle.Parent and handle:IsDescendantOf(game) and folder.Parent and IsStrictlyLocalBombPart(handle) do
+                SafeTween(disc, fadeInfo, { Transparency = 0.35 })
+                SafeTween(stripe, fadeInfo, { Transparency = 0.45 })
+                for _, p in ipairs(symbol) do
+                    SafeTween(p, fadeInfo, { Transparency = 0.35 })
+                end
+                for _, s in ipairs(glow) do
+                    SafeTween(s.Part, fadeInfo, { Transparency = math.min(0.99, s.Trans + 0.04) })
+                end
+                task.wait(0.9)
+
+                if not (State.DemonflameBombEnabled and activeFlames[handle] and handle.Parent and handle:IsDescendantOf(game) and folder.Parent and IsStrictlyLocalBombPart(handle)) then break end
+
+                SafeTween(disc, fadeInfo, { Transparency = 0 })
+                SafeTween(stripe, fadeInfo, { Transparency = 0.2 })
+                for _, p in ipairs(symbol) do
+                    SafeTween(p, fadeInfo, { Transparency = 0.05 })
+                end
+                for _, s in ipairs(glow) do
+                    SafeTween(s.Part, fadeInfo, { Transparency = s.Trans })
+                end
+                task.wait(0.9)
+            end
+
+            ClearFlameForHandle(handle)
+        end)
+    end)
+end
+
 local function InspectAndAttach(inst)
-    if not State.BombHaloEnabled and not State.DeterminedBombEnabled then return end
+    if not AnyBombVisual() then return end
     pcall(function()
         if not inst or not inst.Parent then return end
         if IsOwnedByOtherPlayer(inst) then return end
 
-        if State.DeterminedBombEnabled and IsFireEffect(inst) and IsLocalPlayerTool(inst) then
+        if IsFireEffect(inst) and IsLocalPlayerTool(inst) then
             local anc = inst.Parent
             while anc and anc ~= Workspace and anc ~= game do
                 local n = anc.Name:lower()
                 if n:find("bomb", 1, true) or n:find("timebomb", 1, true) then
-                    if inst:IsA("Fire") then inst.Enabled = false end
-                    inst:Destroy()
+                    KillFire(inst)
                     return
                 end
                 anc = anc.Parent
@@ -2225,12 +2675,14 @@ local function InspectAndAttach(inst)
         if inst:IsA("BasePart") then
             if inst.Name:lower() == "handle" or isBombName(inst.Name) then
                 if State.BombHaloEnabled then AttachAngelicHalo(inst) end
+                if State.DemonflameBombEnabled then AttachDemonflame(inst) end
                 if State.DeterminedBombEnabled then AttachDeterminedSoul(inst) end
             end
         elseif inst:IsA("Tool") or inst:IsA("Model") then
             local primary = inst:FindFirstChild("Handle") or inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
             if primary then
                 if State.BombHaloEnabled then AttachAngelicHalo(primary) end
+                if State.DemonflameBombEnabled then AttachDemonflame(primary) end
                 if State.DeterminedBombEnabled then AttachDeterminedSoul(primary) end
             end
         end
@@ -2248,6 +2700,16 @@ local function RefreshHalos()
         end
     end
 
+    if not State.DemonflameBombEnabled then
+        ClearAllFlames()
+    else
+        for handle in pairs(activeFlames) do
+            if not IsStrictlyLocalBombPart(handle) or not IsLocalPlayerTool(handle) then
+                ClearFlameForHandle(handle)
+            end
+        end
+    end
+
     if not State.DeterminedBombEnabled then
         ClearAllSouls()
     else
@@ -2258,7 +2720,7 @@ local function RefreshHalos()
         end
     end
 
-    if not State.BombHaloEnabled and not State.DeterminedBombEnabled then return end
+    if not AnyBombVisual() then return end
 
     local char = LocalPlayer.Character
     if char then
@@ -2281,6 +2743,7 @@ if LocalPlayer then
     if backpack then backpack.DescendantAdded:Connect(InspectAndAttach) end
     LocalPlayer.CharacterAdded:Connect(function(char)
         ClearAllHalos()
+        ClearAllFlames()
         ClearAllSouls()
         char.ChildAdded:Connect(function(child) InspectAndAttach(child) end)
         char.DescendantAdded:Connect(function(desc) InspectAndAttach(desc) end)
@@ -2789,12 +3252,13 @@ task.spawn(function()
                         EnforceNonCollideOnCharacter(p.Character)
                     end
                 end
+                EnforceBotsNonCollide()
             end
         end
         RefreshHalos()
     end
 end)
-LocalPlayer.CharacterAdded:Connect(function() RestoreAll() ResetSpeed() ClearAllHalos() ClearAllSouls() end)
+LocalPlayer.CharacterAdded:Connect(function() RestoreAll() ResetSpeed() ClearAllHalos() ClearAllFlames() ClearAllSouls() end)
 
 -- ╔═════════════════════════════════════════════════════════════════╗
 -- ║                        BUILD NOCTURNE UI                        ║
@@ -2960,6 +3424,11 @@ ui.bombHalo = safeAdd(Visuals.AddToggle, Visuals, "Bomb Halo", State.BombHaloEna
     RefreshHalos()
     SaveConfig()
 end)
+ui.demonflame = safeAdd(Visuals.AddToggle, Visuals, "Demonflame Bomb", State.DemonflameBombEnabled, function(s)
+    State.DemonflameBombEnabled = s
+    RefreshHalos()
+    SaveConfig()
+end)
 ui.determinedBomb = safeAdd(Visuals.AddToggle, Visuals, "Determined Bomb", State.DeterminedBombEnabled, function(s)
     State.DeterminedBombEnabled = s
     RefreshHalos()
@@ -3075,6 +3544,27 @@ safeAdd(Configs.AddButton, Configs, "Suspended", function()
     State.AutoWallhopEnabled = false
     SaveConfig(); SaveWallhop(); ValenciaLib:Notify("VALENCIA", "Preset: suspended (no wallhop)", 2)
 end)
+safeAdd(Configs.AddSection, Configs, "Cosmetics")
+safeAdd(Configs.AddButton, Configs, "Demonflame (visual)", function()
+    if ui.bombHalo then ui.bombHalo:Set(false) end
+    State.BombHaloEnabled = false
+    if ui.determinedBomb then ui.determinedBomb:Set(false) end
+    State.DeterminedBombEnabled = false
+    if ui.demonflame then ui.demonflame:Set(true) end
+    State.DemonflameBombEnabled = true
+    RefreshHalos(); SaveConfig()
+    ValenciaLib:Notify("VALENCIA", "Preset: demonflame", 2)
+end)
+safeAdd(Configs.AddButton, Configs, "Angel Halo (visual)", function()
+    if ui.demonflame then ui.demonflame:Set(false) end
+    State.DemonflameBombEnabled = false
+    if ui.determinedBomb then ui.determinedBomb:Set(false) end
+    State.DeterminedBombEnabled = false
+    if ui.bombHalo then ui.bombHalo:Set(true) end
+    State.BombHaloEnabled = true
+    RefreshHalos(); SaveConfig()
+    ValenciaLib:Notify("VALENCIA", "Preset: angel halo", 2)
+end)
 safeAdd(Configs.AddSection, Configs, "File")
 safeAdd(Configs.AddButton, Configs, "Save Config", function()
     SaveConfig(); SaveWallhop(); ValenciaLib:Notify("VALENCIA", "Saved.", 1.6)
@@ -3095,6 +3585,6 @@ if State.MobileStreamProof then
     applyMobileStreamProof(true)
 else
     ValenciaLib:Notify("VALENCIA",
-        "Nocturne 2.5 ready · " ..
+        "Nocturne 2.6 ready · " ..
         (fflagLive and (fflagCount .. " fflags active.") or "FFlags exported."), 3.2)
 end
